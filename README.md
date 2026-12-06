@@ -1,44 +1,72 @@
-# Pymon Admin
+# Pymon Admin (Firebase Spark / Free)
 
-Separate admin console for the Pymon learning game.
-
-## Architecture
-- Static admin UI in `public/` (Firebase Hosting).
-- Firebase Authentication signs in administrators.
-- Callable Cloud Functions create student accounts, list students, and adjust coins.
-- Realtime Database stores student profiles and a coin ledger.
-- Passwords are handled only by Firebase Authentication; they are never written to Realtime Database.
-- Database rules deny client writes. Privileged changes run through Cloud Functions.
+A separate admin dashboard for the Pymon learning game. This version uses **Firebase Authentication + Realtime Database + Firebase Hosting only**. It does not use Cloud Functions, Cloud Run, a service account, or a paid backend.
 
 ## Firebase project
-Configured for project `pymods`, Realtime Database region `asia-southeast1`, and Functions region `asia-southeast1`.
+
+- Project ID: `pymods`
+- Realtime Database: `https://pymods-default-rtdb.asia-southeast1.firebasedatabase.app`
+- Auth provider: Email/Password
+- Database region: `asia-southeast1`
 
 ## One-time setup
-1. Install Node.js 20 and Firebase CLI: `npm install -g firebase-tools`.
-2. Clone this repository and run `firebase login`.
-3. Run `firebase use --add` and select the `pymods` project.
-4. In Firebase Console > Authentication, create your administrator account using Email/Password.
-5. Provision its admin custom claim from a trusted local environment. First install the Admin SDK in a separate secure folder (`npm install firebase-admin`), authenticate using Application Default Credentials, and run this script:
 
-```js
-const { initializeApp, applicationDefault } = require('firebase-admin/app');
-const { getAuth } = require('firebase-admin/auth');
-initializeApp({ credential: applicationDefault() });
-getAuth().setCustomUserClaims('YOUR_ADMIN_UID', { admin: true });
+1. In Firebase Console → Authentication → Sign-in method, enable **Email/Password**.
+2. In Authentication → Users, create your administrator account with a real email and a strong password.
+3. Open that admin user and copy its **UID**.
+4. In Realtime Database → Data, add this exact boolean value (not the text string):
+   `admins/PASTE_ADMIN_UID_HERE = true`
+   This is the one-time admin permission. Do not add admin permissions from the website.
+5. Keep the database in Locked mode until you deploy the rules from this repository.
+
+## Deploy (Spark plan)
+
+Install Node.js and Firebase CLI, then run these commands from the cloned repository:
+
+```bash
+npm install -g firebase-tools
+firebase login
+firebase use --add
+# Select the existing project: pymods
+firebase deploy --only database,hosting
 ```
 
-Use `gcloud auth application-default login` first if using Google Cloud CLI. Replace the UID with the administrator's Firebase Auth UID. Never commit credentials or service-account JSON. Sign out and back in after setting the claim.
+Deploy only `database,hosting`. There is no Functions deployment in this project.
 
-6. Deploy database rules and functions: `firebase deploy --only database,functions`.
-7. Deploy the admin site: `firebase deploy --only hosting`.
+Firebase Hosting and Realtime Database have no-cost Spark quotas. Stay within the Spark plan limits and do not upgrade to Blaze or add a billing account for this setup.
 
-## Student login model
-Students use a username and password. The trusted function creates a Firebase Auth account using an internal alias address (`username@students.pymods.app`) and stores a username-to-UID index. This alias is not a real mailbox, so email password reset is not available unless a verified contact-email workflow is added later. The Pymon student site will need a username sign-in screen that resolves the username to the internal alias before calling Firebase Authentication.
+## Admin dashboard
 
-## Billing and security
-- Deploying second-generation Cloud Functions may require the Firebase project to be on the Blaze (pay-as-you-go) plan. Check current Firebase pricing and set budget alerts before enabling billing; usage can incur charges.
-- Do not use Firebase Admin SDK or service-account credentials in browser code.
-- Do not grant admin claims from the website.
-- The first administrator must be provisioned out-of-band by the project owner.
-- Test with Firebase Emulator Suite before production use.
-- The username index is readable to support username lookup; it contains usernames and Firebase UIDs only, never passwords.
+After deployment, open the Firebase Hosting URL. Sign in with the admin email/password you created in Firebase Authentication.
+
+- Create student accounts with a username, initial password, and optional display name.
+- Add or deduct coins with a reason.
+- View student usernames, display names, balances, and UIDs.
+- Passwords are sent directly to Firebase Authentication and are never written to Realtime Database.
+
+## Student username login
+
+Student usernames are converted to internal aliases like `myname@students.pymods.app`. The alias is not a real email address. The Pymon student website should:
+1. Read `usernameIndex/{lowercaseUsername}` to get the student's UID.
+2. Construct the same alias and call Firebase `signInWithEmailAndPassword`.
+3. Read the student's profile from `users/{uid}` and coin history from `coinLedger/{uid}`.
+
+The username index contains only usernames and UIDs; it contains no passwords. Email-based password reset is not available for these synthetic aliases.
+
+## Database layout
+
+- `admins/{uid}`: manually authorised admin flag.
+- `usernameIndex/{username}`: username → UID mapping.
+- `users/{uid}`: student profile, coin balance, and progress.
+- `coinLedger/{uid}/{entryId}`: admin coin adjustment history.
+
+Rules allow students to read their own profile and ledger, and write only their own `progress` node. Only a manually authorised admin can create users, modify balances, or write coin ledger entries.
+
+## Important security notes
+
+- The API key in the browser config identifies the Firebase project; it is not an admin secret. Security is enforced by Authentication and Realtime Database rules.
+- Never publish service-account JSON or private credentials.
+- Do not grant admin access to students.
+- The admin dashboard uses Firebase's public Authentication REST endpoint to create a student account without replacing the admin's current browser sign-in.
+- Keep the database rules deployed before using the dashboard.
+- This is a small free-tier setup. Monitor Firebase usage and quotas in the console.
