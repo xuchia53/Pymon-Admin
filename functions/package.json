@@ -1,9 +1,0 @@
-{
-  "name": "pymon-admin-functions",
-  "description": "Trusted backend for Pymon student accounts and coin ledger",
-  "main": "index.js",
-  "engines": { "node": "20" },
-  "scripts": { "serve": "firebase emulators:start --only functions,database", "deploy": "firebase deploy --only functions,database" },
-  "dependencies": { "firebase-admin": "^13.0.2", "firebase-functions": "^6.3.2" },
-  "private": true
-}
